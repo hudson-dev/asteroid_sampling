@@ -35,10 +35,10 @@ def acceleration(r: np.ndarray, v: np.ndarray, asteroid: Asteroid, u=(0.0, 0.0))
     return gravity(r, asteroid.mu) + np.asarray(u) + coriolis + centrifugal
 
 
-def state_derivative(t: float, state: np.ndarray, asteroid: Asteroid) -> np.ndarray:
-    """ẋ = [ṙ, v̇] for an unpowered spacecraft, where ṙ = v because v is relative to B."""
+def state_derivative(t: float, state: np.ndarray, asteroid: Asteroid, u=(0.0, 0.0)) -> np.ndarray:
+    """ẋ = [v, v̇] with thrust acceleration u in asteroid-fixed axes (m/s²)."""
     r, v = state[:2], state[2:]
-    return np.concatenate([v, acceleration(r, v, asteroid)])
+    return np.concatenate([v, acceleration(r, v, asteroid, u)])
 
 
 @dataclass(frozen=True)

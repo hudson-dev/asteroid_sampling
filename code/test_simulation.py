@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from model import Asteroid, Contact, acceleration
+from model import Asteroid, Contact, acceleration, state_derivative
 from simulation import simulate
 
 ASTEROID = Asteroid(radius=250.0, mu=5.0, spin=4.0e-4)
@@ -18,6 +18,14 @@ def jacobi_constant(run, asteroid):
 
 
 class DynamicsTests(unittest.TestCase):
+    def test_thrust_changes_only_velocity_derivative(self):
+        state = np.array(START)
+        u = np.array([1e-4, -2e-4])
+        coast = state_derivative(0.0, state, ASTEROID)
+        powered = state_derivative(0.0, state, ASTEROID, u)
+        np.testing.assert_array_equal(powered[:2], state[2:])
+        np.testing.assert_allclose(powered - coast, [0.0, 0.0, *u])
+
     def test_planar_acceleration_matches_vector_form(self):
         r, v, u = np.array([30.0, 240.0]), np.array([0.01, -0.02]), np.array([1e-4, -2e-4])
         omega = np.array([0.0, 0.0, ASTEROID.spin])
