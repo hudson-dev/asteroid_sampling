@@ -11,6 +11,7 @@ Run from this folder in the asteroid-sampling Conda environment:
 from __future__ import annotations
 
 import argparse
+import sys
 
 from model import Asteroid
 from plotting import OverlayPlot
@@ -25,7 +26,16 @@ INITIAL_STATE = (0.0, 252.0, 0.0, -0.02)  # x, y (m), vx, vy (m/s): 2 m above th
 IMPULSES = [(0.0, 2.0), (0.0, 4.0), (2.0, 4.0), (0.0, 5.0)]  # (Jx, Jy) in asteroid-fixed axes, N·s
 T_FINAL = 1000.0        # s
 
-def parse_args() -> argparse.Namespace:
+
+def is_negative_number(arg: str) -> bool:
+    try:
+        float(arg)
+    except ValueError:
+        return False
+    return arg.startswith("-")
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Read the command-line options. For example,
 
         python asteroid_sampling.py --initial 0 252 -0.01 -0.02 --impulse 0 4 --impulse -1 4
@@ -42,7 +52,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--mass", type=float, default=SPACECRAFT_MASS, help="spacecraft mass (kg)")
     parser.add_argument("--t-final", type=float, default=T_FINAL, help="end time of every run (s)")
     parser.add_argument("--output", help="save the figure to this file instead of opening a window")
-    return parser.parse_args()
+    # argparse mistakes values like -4e-4 for options; a leading space marks them as values.
+    argv = sys.argv[1:] if argv is None else argv
+    return parser.parse_args([f" {arg}" if is_negative_number(arg) else arg for arg in argv])
 
 
 def summarize(label: str, run: Run) -> str:
