@@ -44,5 +44,5 @@ def euler_matrices(r: np.ndarray, dt: float, asteroid: Asteroid):
     G = asteroid.mu / distance**3 * (3 * np.outer(r, r) / distance**2 - eye)
     A = np.block([[np.zeros((2, 2)), eye], [G - omega @ omega, -2 * omega]])
     B = np.vstack([np.zeros((2, 2)), eye])
-    z = np.r_[0.0, 0.0, -3 * asteroid.mu * r / distance**3]
+    z = np.concatenate([np.zeros(2), -3 * asteroid.mu * r / distance**3])
     return np.eye(4) + dt * A, dt * B, dt * z

@@ -1,9 +1,14 @@
 """Planar sampling with a shared approach and one recovery per contact impulse.
 
 Run python scp.py to plot the optimized trajectories, or use
-python scp.py --output paths.png to save the plot. Times are fixed, controls
+python scp.py --output paths.png to save the plot. Use python scp.py --iterations
+to play or scrub from the initial guess through the final solve, or add
+--output iterations.gif to save the replay. Times are fixed, controls
 are constant on each interval, and surface avoidance is enforced at nodes.
 """
+
+from typing import Any
+
 
 from dataclasses import dataclass
 
@@ -23,6 +28,7 @@ class Leg:
     x: np.ndarray  # (N, 4) rows of [x, y, vx, vy]
     u: np.ndarray  # (N-1, 2) thrust acceleration, m/s²
     dt: float      # s
+    safe_height: float | None = None  # terminal clearance in m, recovery legs only
 
     @property
     def delta_v(self) -> float:
@@ -32,6 +38,20 @@ class Leg:
         """Largest scaled error in the original nonlinear Euler dynamics."""
         dx = np.array([state_derivative(0, x, asteroid, u) for x, u in zip(self.x, self.u)])
         return np.max(np.abs((np.diff(self.x, axis=0) - self.dt * dx) / X_SCALE))
+
+
+@dataclass
+class SCPIteration:
+    """Node positions in meters, shared approach first, then recoveries in impulse order."""
+    paths: list[np.ndarray]
+    delta_v: float | None = None  # approach + worst recovery, undefined for the guess
+    defect: float | None = None
+    safe_height: float | None = None
+
+    @classmethod
+    def capture(cls, approach, recoveries, delta_v=None, defect=None):
+        paths = [leg.x[:, :2].copy() for leg in [approach, *recoveries]]
+        return cls(paths, delta_v, defect, recoveries[0].safe_height)
 
 
 def rk4_rollout(asteroid, approach, recoveries, impulses, mass):
@@ -68,7 +88,7 @@ def convex_leg(ref, asteroid, u_max, eta):
         dx[:-1] + du <= eta,
         dx[-1] <= eta,
     ]
-    for k, r in enumerate(r_ref[:-1]):
+    for k, r in enumerate[Any](r_ref[:-1]):
         A, B, z = euler_matrices(r, ref.dt, asteroid)
         constraints.append(x[k + 1] == A @ x[k] + B @ u[k] + z + cp.multiply(X_SCALE, nu[k]))
     effort = ref.dt * cp.sum(cp.norm(u, axis=1))
@@ -80,8 +100,12 @@ def solve_scp(
     impulses=tuple(IMPULSES), mass=SPACECRAFT_MASS, t_contact=100.0, t_final=T_FINAL,
     n_approach=21, n_recovery=46, u_max=5e-4, c_min=0.01, c_max=0.018,
     vt_max=0.005, safe_height=5.0, eta=1.0, penalty=10.0, max_iter=20, verbose=False,
+    history: list[SCPIteration] | None = None,
 ) -> tuple[Leg, list[Leg]]:
     """Return the approach and recoveries in impulse order. eta stays fixed.
+
+    Pass an empty list as history to record the initial guess and each solved
+    subproblem, including the iteration that satisfies the stopping criteria.
 
     All inputs use SI units. The example safe set requires safe_height above
     the site's tangent plane and nonnegative speed along its outward normal.
@@ -102,13 +126,17 @@ def solve_scp(
 
     # Straight-line guesses, with the velocity jump applied at contact.
     v_guess = -0.5 * (c_min + c_max) * n
-    approach = Leg(np.linspace(initial, np.r_[q, v_guess], n_approach), np.zeros((n_approach - 1, 2)), dt_a)
-    target = np.r_[q + safe_height * n, 0.0, 0.0]
+    contact_state = np.concatenate([q, v_guess])
+    approach = Leg(np.linspace(initial, contact_state, n_approach), np.zeros((n_approach - 1, 2)), dt_a)
+    target = np.concatenate([q + safe_height * n, np.zeros(2)])
     recoveries = [
-        Leg(np.linspace(np.r_[q, v_guess + dv], target, n_recovery), np.zeros((n_recovery - 1, 2)), dt_r)
+        Leg(np.linspace(np.concatenate([q, v_guess + dv]), target, n_recovery),
+            np.zeros((n_recovery - 1, 2)), dt_r, safe_height)
         for dv in jumps
     ]
 
+    if history is not None:
+        history.append(SCPIteration.capture(approach, recoveries))
     previous_cost = np.inf
     for iteration in range(1, max_iter + 1):
         xa, ua, effort, slack, constraints = convex_leg(approach, asteroid, u_max, eta)
@@ -136,9 +164,11 @@ def solve_scp(
             raise RuntimeError(f"SCP iteration {iteration}: {problem.status}")
 
         approach = Leg(xa.value, ua.value, dt_a)
-        recoveries = [Leg(x.value, u.value, dt_r) for x, u in branches]
+        recoveries = [Leg(x.value, u.value, dt_r, safe_height) for x, u in branches]
         cost = approach.delta_v + max(leg.delta_v for leg in recoveries)
         defect = max(leg.defect(asteroid) for leg in [approach, *recoveries])
+        if history is not None:
+            history.append(SCPIteration.capture(approach, recoveries, cost, defect))
         if verbose:
             print(f"{iteration:2d}  Δv={cost:.8f} m/s  virtual={slack.value:.2e}  defect={defect:.2e}")
         # Non-worst-case recoveries can differ between equally good solutions.
@@ -149,23 +179,39 @@ def solve_scp(
     raise RuntimeError(f"SCP did not converge in {max_iter} iterations. Use verbose=True to inspect residuals.")
 
 
-if __name__ == "__main__":
+def main():
     import argparse
     import matplotlib.pyplot as plt
-    from plotting import plot_scp
+    from plotting import IterationPlot, plot_scp
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", help="save the figure instead of opening a window")
+    parser.add_argument("--iterations", action="store_true", help="replay SCP iterations with a slider")
+    parser.add_argument("--output", help="save the figure or iteration GIF instead of opening a window")
     args = parser.parse_args()
+    if args.iterations and args.output and not args.output.lower().endswith(".gif"):
+        parser.error("--iterations requires a .gif filename when using --output")
 
     asteroid = Asteroid(RADIUS, MU, SPIN)
-    approach, recoveries = solve_scp(asteroid, verbose=True)
+    history = [] if args.iterations else None
+    approach, recoveries = solve_scp(asteroid, verbose=True, history=history)
     print(f"Contact velocity: {approach.x[-1, 2:]} m/s")
     for impulse, leg in zip(IMPULSES, recoveries):
         print(f"J={impulse} N·s  recovery Δv={leg.delta_v:.6f} m/s  final state={leg.x[-1]}")
+
+    if args.iterations:
+        replay = IterationPlot(asteroid, history, IMPULSES)
+        if args.output:
+            replay.save(args.output)
+        else:
+            replay.show()
+        return
 
     figure = plot_scp(asteroid, approach, recoveries, IMPULSES)
     if args.output:
         figure.savefig(args.output, dpi=150)
     else:
         plt.show()
+
+
+if __name__ == "__main__":
+    main()
