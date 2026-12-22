@@ -56,3 +56,23 @@ class OverlayPlot:
 
     def save(self, path: str) -> None:
         self.figure.savefig(path, dpi=150)
+
+
+def plot_scp(asteroid, approach, recoveries, impulses):
+    """Plot the shared SCP approach and the recovery for each impulse."""
+    fig, path = plt.subplots(figsize=(10, 6.5), layout="constrained")
+    path.add_artist(Circle((0, 0), asteroid.radius, facecolor="0.9", edgecolor="0.6", zorder=0))
+    path.set_aspect("equal", adjustable="datalim")
+    path.set(title="Trajectories in the asteroid-fixed frame", xlabel="x (m)", ylabel="y (m)")
+    path.margins(0.12)
+    path.grid(alpha=0.22)
+    path.set_axisbelow(True)
+
+    path.plot(*approach.x[:, :2].T, color="#182632", lw=2.5, label="Approach", zorder=3)
+    colors = ["#c24c19", "#007c6d", "#315eb1", "#8744a2"]
+    for i, (leg, (jx, jy)) in enumerate(zip(recoveries, impulses, strict=True)):
+        path.plot(*leg.x[:, :2].T, color=colors[i % len(colors)], lw=2, label=f"J = ({jx:g}, {jy:g}) N·s")
+    path.plot(*approach.x[0, :2], "o", color="#182632", ms=6, label="Start", zorder=4)
+    path.plot(*approach.x[-1, :2], "x", color="#182632", ms=8, mew=2, label="Contact", zorder=4)
+    path.legend(loc="upper left")
+    return fig

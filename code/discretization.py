@@ -34,3 +34,15 @@ def discrete_jacobians(
         backward = rk4_step(minus[:4], minus[4:], dt, asteroid)
         jacobian[:, j] = (forward - backward) / (plus[j] - minus[j])
     return jacobian[:, :4], jacobian[:, 4:]
+
+
+def euler_matrices(r: np.ndarray, dt: float, asteroid: Asteroid):
+    """A, B, z for x[k+1] ≈ A x[k] + B u[k] + z, linearized at position r."""
+    omega = np.array([[0.0, -asteroid.spin], [asteroid.spin, 0.0]])
+    eye = np.eye(2)
+    distance = np.linalg.norm(r)
+    G = asteroid.mu / distance**3 * (3 * np.outer(r, r) / distance**2 - eye)
+    A = np.block([[np.zeros((2, 2)), eye], [G - omega @ omega, -2 * omega]])
+    B = np.vstack([np.zeros((2, 2)), eye])
+    z = np.r_[0.0, 0.0, -3 * asteroid.mu * r / distance**3]
+    return np.eye(4) + dt * A, dt * B, dt * z

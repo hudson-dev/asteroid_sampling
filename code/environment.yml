@@ -6,3 +6,6 @@ dependencies:
   - numpy
   - scipy
   - matplotlib
+  - pip
+  - pip:
+      - cvxpy>=1.7,<2

@@ -14,7 +14,6 @@ import argparse
 import sys
 
 from model import Asteroid
-from plotting import OverlayPlot
 from simulation import Run, simulate
 
 # parameters
@@ -67,6 +66,8 @@ def summarize(label: str, run: Run) -> str:
 
 
 def main() -> None:
+    from plotting import OverlayPlot
+
     args = parse_args()
     asteroid = Asteroid(radius=RADIUS, mu=MU, spin=args.spin)
     plot = OverlayPlot(asteroid)
